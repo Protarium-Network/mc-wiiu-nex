@@ -5,7 +5,7 @@ import (
 	"os"
 	"strconv"
 
-	nexgo "github.com/PretendoNetwork/nex-go/v2"
+	nex "github.com/PretendoNetwork/nex-go/v2"
 	common_globals "github.com/PretendoNetwork/nex-protocols-common-go/v2/globals"
 	common_matchmaking "github.com/PretendoNetwork/nex-protocols-common-go/v2/match-making"
 	common_matchmakingext "github.com/PretendoNetwork/nex-protocols-common-go/v2/match-making-ext"
@@ -21,34 +21,37 @@ import (
 	"github.com/Protarium-Network/mc-wiiu/globals"
 )
 
-var SecureServer *nexgo.PRUDPServer
-var SecureEndpoint *nexgo.PRUDPEndPoint
-
 func StartSecureServer() {
-	SecureServer = nexgo.NewPRUDPServer()
+	globals.SecureServer = nex.NewPRUDPServer()
 
 	// Wrong value = 106-0502 / endless CONNECT retransmit.
 	// LegacyConnectionSignature=True only if the NEX version is lower than 3.2.0.
 	// Minecraft Wii U is NEX 3.10.0, so it must be false.
-	SecureServer.PRUDPV1Settings.LegacyConnectionSignature = globals.LegacyConnectionSignature
+	globals.SecureServer.PRUDPV1Settings.LegacyConnectionSignature = globals.LegacyConnectionSignature
 
-	SecureServer.LibraryVersions.SetDefault(nexgo.NewLibraryVersion(globals.NEXMajor, globals.NEXMinor, globals.NEXPatch))
-	SecureServer.AccessKey = globals.AccessKey
+	globals.SecureServer.LibraryVersions.SetDefault(nex.NewLibraryVersion(globals.NEXMajor, globals.NEXMinor, globals.NEXPatch))
+	globals.SecureServer.AccessKey = globals.AccessKey
 
-	SecureEndpoint = nexgo.NewPRUDPEndPoint(1)
-	SecureEndpoint.IsSecureEndPoint = true
-	SecureEndpoint.ServerAccount = globals.SecureServerAccount
-	SecureEndpoint.AccountDetailsByPID = globals.AccountDetailsByPID
-	SecureEndpoint.AccountDetailsByUsername = globals.AccountDetailsByUsername
+	globals.SecureEndpoint = nex.NewPRUDPEndPoint(1)
+	globals.SecureEndpoint.IsSecureEndPoint = true
+	globals.SecureEndpoint.DefaultStreamSettings.MaxSilenceTime = 30000 // * Plasma: 10s default drops players
+	globals.SecureEndpoint.ServerAccount = globals.SecureServerAccount
+	globals.SecureEndpoint.AccountDetailsByPID = globals.AccountDetailsByPID
+	globals.SecureEndpoint.AccountDetailsByUsername = globals.AccountDetailsByUsername
 
-	// Structure headers are used by NEX 3.5.0 and newer (Minecraft is 3.10.0).
-	SecureServer.ByteStreamSettings.UseStructureHeader = true
+	// UseStructureHeader=True if the NEX version is lower than 3.3.0
+	if globals.NEXMajor < 3 {
+		globals.AuthenticationServer.ByteStreamSettings.UseStructureHeader = true
+	} else if globals.NEXMajor == 3 && globals.NEXMinor < 3 {
+		globals.AuthenticationServer.ByteStreamSettings.UseStructureHeader = true
+	} else {
+		globals.AuthenticationServer.ByteStreamSettings.UseStructureHeader = false
+	}
 
-	SecureServer.BindPRUDPEndPoint(SecureEndpoint)
-	globals.SecureEndpoint = SecureEndpoint
-	globals.MatchmakingManager = common_globals.NewMatchmakingManager(SecureEndpoint, globals.Postgres)
+	globals.SecureServer.BindPRUDPEndPoint(globals.SecureEndpoint)
+	globals.MatchmakingManager = common_globals.NewMatchmakingManager(globals.SecureEndpoint, globals.Postgres)
 
-	SecureEndpoint.OnData(func(packet nexgo.PacketInterface) {
+	globals.SecureEndpoint.OnData(func(packet nex.PacketInterface) {
 		request := packet.RMCMessage()
 		if request == nil {
 			return
@@ -57,11 +60,11 @@ func StartSecureServer() {
 		fmt.Printf("[MCU] PID=%d protocol=%s (0x%02X) method=0x%02X\n", pid, globals.GetProtocolNameByID(request.ProtocolID), request.ProtocolID, request.MethodID)
 	})
 
-	SecureEndpoint.OnConnectionEnded(func(connection *nexgo.PRUDPConnection) {
+	globals.SecureEndpoint.OnConnectionEnded(func(connection *nex.PRUDPConnection) {
 		fmt.Printf("[MCU Secure] PID=%d disconnected\n", uint64(connection.PID()))
 	})
 
-	SecureEndpoint.OnError(func(err *nexgo.Error) {
+	globals.SecureEndpoint.OnError(func(err *nex.Error) {
 		globals.Logger.Errorf("[MCU Secure] %v", err)
 	})
 
@@ -100,5 +103,5 @@ func StartSecureServer() {
 	}
 
 	globals.Logger.Successf("[MCU] Secure server listening on UDP %d", port)
-	SecureServer.Listen(port)
+	globals.SecureServer.Listen(port)
 }

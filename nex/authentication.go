@@ -5,7 +5,7 @@ import (
 	"os"
 	"strconv"
 
-	nexgo "github.com/PretendoNetwork/nex-go/v2"
+	nex "github.com/PretendoNetwork/nex-go/v2"
 	"github.com/PretendoNetwork/nex-go/v2/constants"
 	"github.com/PretendoNetwork/nex-go/v2/types"
 	common_ticket_granting "github.com/PretendoNetwork/nex-protocols-common-go/v2/ticket-granting"
@@ -13,30 +13,33 @@ import (
 	"github.com/Protarium-Network/mc-wiiu/globals"
 )
 
-var AuthenticationServer *nexgo.PRUDPServer
-var AuthenticationEndpoint *nexgo.PRUDPEndPoint
-
 func StartAuthenticationServer() {
-	AuthenticationServer = nexgo.NewPRUDPServer()
+	globals.AuthenticationServer = nex.NewPRUDPServer()
 
 	// Wrong value = 106-0502 / endless CONNECT retransmit.
 	// LegacyConnectionSignature=True only if the NEX version is lower than 3.2.0.
 	// Minecraft Wii U is NEX 3.10.0, so it must be false.
-	AuthenticationServer.PRUDPV1Settings.LegacyConnectionSignature = globals.LegacyConnectionSignature
+	globals.AuthenticationServer.PRUDPV1Settings.LegacyConnectionSignature = globals.LegacyConnectionSignature
 
-	AuthenticationEndpoint = nexgo.NewPRUDPEndPoint(1)
-	AuthenticationEndpoint.ServerAccount = globals.AuthenticationServerAccount
-	AuthenticationEndpoint.AccountDetailsByPID = globals.AccountDetailsByPID
-	AuthenticationEndpoint.AccountDetailsByUsername = globals.AccountDetailsByUsername
-	AuthenticationServer.BindPRUDPEndPoint(AuthenticationEndpoint)
+	globals.AuthenticationEndpoint = nex.NewPRUDPEndPoint(1)
+	globals.AuthenticationEndpoint.ServerAccount = globals.AuthenticationServerAccount
+	globals.AuthenticationEndpoint.AccountDetailsByPID = globals.AccountDetailsByPID
+	globals.AuthenticationEndpoint.AccountDetailsByUsername = globals.AccountDetailsByUsername
+	globals.AuthenticationServer.BindPRUDPEndPoint(globals.AuthenticationEndpoint)
 
-	AuthenticationServer.LibraryVersions.SetDefault(nexgo.NewLibraryVersion(globals.NEXMajor, globals.NEXMinor, globals.NEXPatch))
-	AuthenticationServer.AccessKey = globals.AccessKey
+	globals.AuthenticationServer.LibraryVersions.SetDefault(nex.NewLibraryVersion(globals.NEXMajor, globals.NEXMinor, globals.NEXPatch))
+	globals.AuthenticationServer.AccessKey = globals.AccessKey
 
-	// Structure headers are used by NEX 3.5.0 and newer (Minecraft is 3.10.0).
-	AuthenticationServer.ByteStreamSettings.UseStructureHeader = true
+	// UseStructureHeader=True if the NEX version is lower than 3.3.0
+	if globals.NEXMajor < 3 {
+		globals.AuthenticationServer.ByteStreamSettings.UseStructureHeader = true
+	} else if globals.NEXMajor == 3 && globals.NEXMinor < 3 {
+		globals.AuthenticationServer.ByteStreamSettings.UseStructureHeader = true
+	} else {
+		globals.AuthenticationServer.ByteStreamSettings.UseStructureHeader = false
+	}
 
-	AuthenticationEndpoint.OnData(func(packet nexgo.PacketInterface) {
+	globals.AuthenticationEndpoint.OnData(func(packet nex.PacketInterface) {
 		request := packet.RMCMessage()
 		if request == nil {
 			return
@@ -46,7 +49,7 @@ func StartAuthenticationServer() {
 	})
 
 	ticketGrantingProtocol := ticket_granting.NewProtocol()
-	AuthenticationEndpoint.RegisterServiceProtocol(ticketGrantingProtocol)
+	globals.AuthenticationEndpoint.RegisterServiceProtocol(ticketGrantingProtocol)
 	commonTicketGrantingProtocol := common_ticket_granting.NewCommonProtocol(ticketGrantingProtocol)
 
 	securePort, _ := strconv.Atoi(os.Getenv("PN_MCU_SECURE_PORT"))
@@ -58,7 +61,6 @@ func StartAuthenticationServer() {
 		secureHost = "localhost"
 	}
 
-	// string: prudps:/address=192.168.0.1;port=8081;CID=1;PID=2;sid=1;stream=10;type=2
 	secureStationURL := types.NewStationURL("")
 	secureStationURL.SetURLType(constants.StationURLPRUDPS)
 	secureStationURL.SetAddress(secureHost)
@@ -78,5 +80,5 @@ func StartAuthenticationServer() {
 
 	port, _ := strconv.Atoi(os.Getenv("PN_MCU_AUTH_PORT"))
 	globals.Logger.Successf("[MCU] Authentication server listening on UDP %d", port)
-	AuthenticationServer.Listen(port)
+	globals.AuthenticationServer.Listen(port)
 }
